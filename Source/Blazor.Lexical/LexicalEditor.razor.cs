@@ -753,9 +753,11 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
         }
         await using (content)
         {
-            return content.Length > MaxContentBytes
-                ? throw new LexicalContentTooLargeException(content.Length, MaxContentBytes)
-                : await ReadUtf8Async(content);
+            if (content.Length > MaxContentBytes)
+            {
+                throw new LexicalContentTooLargeException(content.Length, MaxContentBytes);
+            }
+            return await ReadUtf8Async(content);
         }
     }
 

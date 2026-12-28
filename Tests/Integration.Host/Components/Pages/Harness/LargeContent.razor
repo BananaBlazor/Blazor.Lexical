@@ -118,11 +118,6 @@
         _cappedLastLength = _capped!.LastContent?.Text.Length ?? -1;
     }
 
-    private static Task<string> ReadAsync(LexicalEditor editor, LexicalContentFormat format) => format switch
-    {
-        LexicalContentFormat.Text => editor.GetTextAsync(),
-        LexicalContentFormat.Html => editor.GetHtmlAsync(),
-        LexicalContentFormat.Markdown => editor.GetMarkdownAsync(),
-        _ => editor.GetEditorStateJsonAsync(),
-    };
+    private static async Task<string> ReadAsync(LexicalEditor editor, LexicalContentFormat format) =>
+        (await editor.GetContentAsync(format)).Text;
 }
