@@ -227,9 +227,14 @@ C# side and mirrored in `setNotifications` so it can be armed after `create()`:
 
 | Flag | `[JSInvokable]` | Armed by |
 |---|---|---|
-| `content` | `OnContentChangedInternal` | `LexicalEditor.OnContentChanged` |
+| `content` | `OnContentChangedInternal`, `OnContentChangedStreamInternal`, `OnContentTooLargeInternal` | `LexicalEditor.OnContentChanged` |
 | `selection` | `OnSelectionChangedInternal` | `LexicalEditor.OnSelectionChanged` |
 | `blockHover` | `OnBlockHoveredInternal` | `LexicalBlockGutter.OnBlockHovered`, or any `LexicalGutterButton` in a rail |
+
+`content` makes one call per push, chosen by size: inline up to `INLINE_CONTENT_BYTES`, as a
+stream above it, and as a bare signal over `notify.maxContentBytes`. All three take `seq`
+first, which .NET uses to drop a push that a newer one overtook. See `architecture.md`,
+"Document-sized payloads are streamed".
 
 `selection` carries the selected text (`text`, `''` while collapsed) alongside the format
 flags, so an app-side action — the "comment on this" button in a floating toolbar — has the

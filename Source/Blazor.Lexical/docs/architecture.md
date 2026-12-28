@@ -73,6 +73,33 @@ Between them, most applications need no `@ref` at all. A form-integration adapte
 primitives — is a plausible future addition. It would be built *on* this split, not
 instead of it.
 
+## Document-sized payloads are streamed
+
+On Blazor Server every browser→server message must fit the hub's
+`MaximumReceiveMessageSize`, 32 KB by default. One over it doesn't fail the call, it drops
+the connection. The limit is app-wide and exists to protect the server, so asking hosts to
+raise it for the editor's sake is the wrong fix. Blazor splits a stream into pieces that fit
+the limit, so:
+
+- **Reads** (`readContent`) always stream. The result is an array of zero or one
+  `IJSStreamReference`s, because Blazor refuses to create a zero-length stream reference
+  (and a call typed as one can't return `null` either), so an empty document is the empty
+  array. Pushes never stream an empty document, since it always fits inline.
+- **Pushes** choose per push. A stream costs extra round trips, so a document whose JSON
+  fits `INLINE_CONTENT_BYTES` (16 KiB, half the default limit) goes as an ordinary argument
+  (`OnContentChangedInternal`). It is the JSON that is measured, because escaping makes it
+  larger than the document. Anything bigger goes through `OnContentChangedStreamInternal`.
+- **`MaxContentBytes`** replaces the hub limit as the bound on what one browser can make the
+  server allocate. It compares the document's own UTF-8 size, so a read and a push agree on
+  whether it fits. JS checks it to avoid a pointless transfer; .NET checks it again because
+  the browser isn't trusted. Over it, a read throws (the caller asked, and can handle it),
+  while a push becomes an empty signal (`OnContentTooLargeInternal`): dirty tracking still
+  works, and `LastContent` differing from the argument says the document wasn't delivered.
+
+Streaming makes a push take several round trips, so a newer inline push can overtake it.
+Every push therefore carries `seq`, a per-editor counter assigned at serialization, and .NET
+drops any push older than the last one it delivered.
+
 ## Adding a push channel
 
 There are three: `content`, `selection`, and `blockHover`. Every JS→.NET channel has the

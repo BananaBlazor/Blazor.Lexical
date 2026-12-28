@@ -36,6 +36,9 @@ Hard constraints. Violating one needs an explicit, deliberate decision.
    `$selectionFromDomRange`) — never hand-roll DOM→node mapping. Mutating the document to
    paint an annotation/suggestion is fine (the viewer never persists state), but only ever
    through that bridge. See `docs/architecture.md`, "Read-only selection".
+9. **Document-sized payloads cross JS→.NET as streams above the inline threshold; never
+   send one as a single interop message.** Blazor Server drops the connection on a message
+   over the hub limit. See `docs/architecture.md`, "Document-sized payloads are streamed".
 
 ## Reference — read the relevant file before changing that area
 

@@ -168,6 +168,12 @@ interface DotNetObjectReference {
   invokeMethodAsync(method: string, ...args: unknown[]): Promise<unknown>;
 }
 
+/** The slice of Blazor's global interop API used to hand .NET a stream. */
+declare const DotNet: {
+  createJSStreamReference(data: Uint8Array): unknown;
+  disposeJSObjectReference(reference: unknown): void;
+};
+
 /** Which JS→.NET push channels are active. Both off ⇒ no interop at all. */
 interface NotifyFlags {
   /** Push debounced plain text on change (OnContentChangedInternal). */
@@ -177,9 +183,11 @@ interface NotifyFlags {
    * nothing but the signal that it changed (an empty string) for subscribers that only
    * need a dirty flag. Serializing here — inside the debounce — is what keeps the
    * channel to one crossing: a host that wants HTML gets HTML, instead of plain text
-   * it discards followed by a getHtml round trip.
+   * it discards followed by a readContent round trip.
    */
   contentPayload: 'signalOnly' | 'text' | 'html' | 'markdown' | 'stateJson';
+  /** Largest document (UTF-8 bytes) the content push carries (`MaxContentBytes`). */
+  maxContentBytes: number;
   /** Push selection formatting state (OnSelectionChangedInternal). */
   selection: boolean;
   /**
@@ -239,6 +247,15 @@ interface Instance {
 const instances = new Map<string, Instance>();
 
 const CHANGE_DEBOUNCE_MS = 200;
+
+/**
+ * Largest content push sent as an ordinary interop argument. Blazor Server drops the
+ * connection on a message over the hub limit (32 KB by default), so anything bigger
+ * goes as a stream.
+ */
+const INLINE_CONTENT_BYTES = 16 * 1024;
+
+const utf8 = new TextEncoder();
 
 /**
  * Compact snapshot of the current selection's formatting, pushed to .NET so a
@@ -738,7 +755,8 @@ function applyEditorStateJson(editor: LexicalEditor, json: string, silent = fals
 }
 
 /**
- * Serializes the document for the content push, in the format the subscriber declared.
+ * Serializes the document in the requested format, for both the content push and
+ * readContent.
  * Async only because Markdown lives in a lazily-loaded chunk — that import resolves
  * once and is cached by the module system, so it is not a per-tick cost.
  */
@@ -826,6 +844,7 @@ export async function create(
   const notify: NotifyFlags = {
     content: options.notify?.content ?? false,
     contentPayload: options.notify?.contentPayload ?? 'text',
+    maxContentBytes: options.notify?.maxContentBytes ?? Number.POSITIVE_INFINITY,
     selection: options.notify?.selection ?? false,
     blockHover: options.notify?.blockHover ?? false,
   };
@@ -1241,6 +1260,8 @@ export async function create(
   let canRedo = false;
   let lastSelectionJson = '';
   let contentDebounce: ReturnType<typeof setTimeout> | undefined;
+  // Numbers the content pushes, so .NET can drop a streamed one that a newer one overtook.
+  let contentSeq = 0;
   // Non-zero while a silent setEditorState is being applied (see applyStateJson).
   // A counter rather than a boolean so nested applies cannot un-silence each other.
   let silentApplyDepth = 0;
@@ -1255,6 +1276,35 @@ export async function create(
         lastSelectionJson = json;
         dotNetRef.invokeMethodAsync('OnSelectionChangedInternal', json).catch(() => {});
       }
+    }
+  };
+
+  // Serializes in the subscriber's declared format, then makes the single crossing:
+  // inline when it fits an interop message, as a stream when it doesn't, and as a bare
+  // signal when it is over the host's cap.
+  const pushContent = async () => {
+    const payload = await readContentPayload(editor, notify.contentPayload);
+    const seq = ++contentSeq;
+    const bytes = utf8.encode(payload);
+    if (bytes.length > notify.maxContentBytes) {
+      await dotNetRef.invokeMethodAsync('OnContentTooLargeInternal', seq);
+      return;
+    }
+    // Escaping makes the JSON that travels larger than the document itself.
+    if (
+      bytes.length <= INLINE_CONTENT_BYTES &&
+      utf8.encode(JSON.stringify(payload)).length <= INLINE_CONTENT_BYTES
+    ) {
+      await dotNetRef.invokeMethodAsync('OnContentChangedInternal', seq, payload);
+      return;
+    }
+    const stream = DotNet.createJSStreamReference(bytes);
+    try {
+      await dotNetRef.invokeMethodAsync('OnContentChangedStreamInternal', seq, stream);
+    } catch (error) {
+      // .NET normally releases the bytes, but a call that never arrived can't.
+      DotNet.disposeJSObjectReference(stream);
+      throw error;
     }
   };
 
@@ -1277,14 +1327,9 @@ export async function create(
             clearTimeout(contentDebounce);
           }
           contentDebounce = setTimeout(() => {
-            // Serialize in the subscriber's declared format, then make the single
-            // crossing. The mode is read at fire time, so setNotifications can change
-            // it between ticks.
-            void readContentPayload(editor, notify.contentPayload)
-              .then((payload) =>
-                dotNetRef.invokeMethodAsync('OnContentChangedInternal', payload),
-              )
-              .catch(() => {});
+            // Fire-and-forget. The mode is read at fire time, so setNotifications can
+            // change it between ticks.
+            pushContent().catch(() => {});
           }, CHANGE_DEBOUNCE_MS);
         }
       }),
@@ -1345,6 +1390,9 @@ export async function create(
       if (flags.contentPayload !== undefined) {
         notify.contentPayload = flags.contentPayload;
       }
+      if (flags.maxContentBytes !== undefined) {
+        notify.maxContentBytes = flags.maxContentBytes;
+      }
       if (flags.blockHover !== undefined) {
         notify.blockHover = flags.blockHover;
       }
@@ -1396,15 +1444,22 @@ export function setNotifications(
   instances.get(instanceId)?.setNotify(notify);
 }
 
-/** Reads the current plain-text content of the editor. */
-export function getText(instanceId: string): string {
+/**
+ * Serializes the document as UTF-8 and hands it to .NET as a stream reference: a string
+ * result would have to fit one message under the Blazor Server hub's size limit. Returns
+ * an array of zero or one references, because Blazor can't create a stream reference
+ * for zero bytes: it is empty for an empty document or an unknown instance.
+ */
+export async function readContent(
+  instanceId: string,
+  format: Exclude<NotifyFlags['contentPayload'], 'signalOnly'>,
+): Promise<unknown[]> {
   const instance = instances.get(instanceId);
   if (!instance) {
-    return '';
+    return [];
   }
-  return instance.editor
-    .getEditorState()
-    .read(() => $getRoot().getTextContent());
+  const bytes = utf8.encode(await readContentPayload(instance.editor, format));
+  return bytes.length > 0 ? [DotNet.createJSStreamReference(bytes)] : [];
 }
 
 /**
@@ -1433,17 +1488,6 @@ export function insertText(instanceId: string, text: string): void {
   });
 }
 
-/** Serializes the editor content to an HTML string. */
-export function getHtml(instanceId: string): string {
-  const instance = instances.get(instanceId);
-  if (!instance) {
-    return '';
-  }
-  return instance.editor
-    .getEditorState()
-    .read(() => $generateHtmlFromNodes(instance.editor, null));
-}
-
 /**
  * Replaces the editor content with nodes parsed from an HTML string. `silent`
  * applies it as app-driven content: no content push and no undo step (see SILENT).
@@ -1454,20 +1498,6 @@ export function setHtml(instanceId: string, html: string, silent = false): void 
     return;
   }
   applyHtml(instance.editor, html, silent ? SILENT : undefined);
-}
-
-/**
- * Serializes the editor content to a Markdown string. The @lexical/markdown
- * transformers live in a lazily-loaded chunk (see markdown.ts), fetched on first
- * use so editors that never touch Markdown don't download them.
- */
-export async function getMarkdown(instanceId: string): Promise<string> {
-  const instance = instances.get(instanceId);
-  if (!instance) {
-    return '';
-  }
-  const md = await import('./markdown');
-  return md.toMarkdown(instance.editor);
 }
 
 /**
@@ -1487,15 +1517,6 @@ export async function setMarkdown(
   }
   const md = await import('./markdown');
   md.fromMarkdown(instance.editor, markdown, silent ? SILENT : undefined);
-}
-
-/** Serializes the full editor state to its canonical JSON string. */
-export function getEditorStateJson(instanceId: string): string {
-  const instance = instances.get(instanceId);
-  if (!instance) {
-    return '';
-  }
-  return JSON.stringify(instance.editor.getEditorState().toJSON());
 }
 
 /**

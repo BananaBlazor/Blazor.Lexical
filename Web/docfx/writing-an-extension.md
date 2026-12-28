@@ -236,6 +236,12 @@ swallowed, so it is safe to call anywhere. Reserve `invokeDotNet` for the places
 genuinely need the answer, and keep the user off the critical path while you wait — see
 §3b.
 
+**Keep payloads small.** The result of an `InvokeJsAsync` call and the arguments of
+`invokeDotNet`/`notifyDotNet` each travel as a single message. On Blazor Server, one over
+the hub's `MaximumReceiveMessageSize` (32 KB by default) drops the user's connection. Send
+ids, ranges or a summary rather than a document; when C# needs the whole document, call the
+editor's `Get*Async` methods, which stream it.
+
 ## 3a. Don't ride the editor's content channel
 
 `OnContentChanged` is the *host's* channel — one subscriber, one payload, chosen by the

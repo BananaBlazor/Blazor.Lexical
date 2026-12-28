@@ -11,6 +11,11 @@ namespace Blazor.Lexical;
 /// arrives ready to use, instead of a plain-text push the handler discards followed by
 /// a <c>Get…Async</c> round trip to fetch the real thing.
 /// </para>
+/// <para>
+/// Every format but <see cref="SignalOnly"/> is subject to
+/// <see cref="LexicalEditor.MaxContentBytes"/>; a document over it arrives as the empty
+/// signal instead.
+/// </para>
 /// </summary>
 public enum LexicalContentPayload
 {
