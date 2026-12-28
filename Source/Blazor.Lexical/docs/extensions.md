@@ -257,7 +257,10 @@ blocks only. See `features.md`, "Indent".
 
 One flag on `notify` derived from `.HasDelegate` (mirrored in `setNotifications`); one
 crossing per event; debounce at the source (`CHANGE_DEBOUNCE_MS` in `index.ts`); shape the
-payload so a subscriber never needs an immediate follow-up call. Extensions never ride core
+payload so a subscriber never needs an immediate follow-up call. A channel that can carry a
+document must follow the content channel's inline-or-stream rule (`pushContent` in
+`index.ts`): an ordinary argument while its JSON fits `INLINE_CONTENT_BYTES`, a stream above
+that, with a `seq` so a slow stream can't overwrite a newer push. Extensions never ride core
 channels — in particular, do not let an extension arm the content channel, which carries one
 host-chosen format. The `ContentChanged` event is a mirror of an already-made crossing,
 raised only where the host's `OnContentChanged` invoke already is.

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
@@ -81,6 +82,12 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     /// <see cref="LexicalContentPayload.SignalOnly"/> the argument is an empty
     /// <see cref="LexicalContent"/>: the signal, with no document.
     /// <para>
+    /// A document larger than <see cref="MaxContentBytes"/> is not delivered: the
+    /// callback fires with that same empty value and <see cref="LastContent"/> keeps the
+    /// last document that was. A handler that persists the argument should therefore
+    /// check that it equals <see cref="LastContent"/> before overwriting anything.
+    /// </para>
+    /// <para>
     /// Subscribing is what enables the channel at all: with no delegate, JS never calls
     /// into .NET on typing.
     /// </para>
@@ -98,8 +105,22 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     [Parameter] public LexicalContentPayload ContentPayload { get; set; } = LexicalContentPayload.Text;
 
     /// <summary>
-    /// The document carried by the most recent <see cref="OnContentChanged"/> push, or
-    /// <c>null</c> before the first one. A cheap read for hosts that already subscribe
+    /// The largest document, in UTF-8 bytes, that a <c>Get*Async</c> read or an
+    /// <see cref="OnContentChanged"/> push will carry (default 8 MiB). Over it, a read
+    /// throws <see cref="LexicalContentTooLargeException"/> and a push arrives as an
+    /// empty signal. Must be positive.
+    /// <para>
+    /// Large documents travel as streams, so this is independent of the Blazor Server
+    /// hub's <c>MaximumReceiveMessageSize</c>, which does not need raising. It bounds
+    /// how much memory one browser can make the server allocate per read or push.
+    /// </para>
+    /// </summary>
+    [Parameter] public long MaxContentBytes { get; set; } = 8 * 1024 * 1024;
+
+    /// <summary>
+    /// The document carried by the most recent <see cref="OnContentChanged"/> push that
+    /// delivered one, or <c>null</c> if none has; a push over
+    /// <see cref="MaxContentBytes"/> leaves it unchanged. A cheap read for hosts that already subscribe
     /// to the content channel — no interop call, unlike <see cref="GetTextAsync"/> and
     /// friends. Stays <c>null</c> when the channel is off, and under
     /// <see cref="LexicalContentPayload.SignalOnly"/> (nothing is pushed to keep).
@@ -224,6 +245,8 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     private bool _notifyBlockHover;
     private readonly List<LexicalBlockGutter> _blockGutters = [];
     private LexicalContentPayload _contentPayload = LexicalContentPayload.Text;
+    private long _maxContentBytes;
+    private long _deliveredContentSeq;
     private readonly List<LexicalMention> _mentions = [];
     private readonly List<LexicalExtension> _extensions = [];
     private readonly List<LexicalExtension> _builtIns = [];
@@ -453,6 +476,7 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
         _notifySelection = OnSelectionChanged.HasDelegate;
         _notifyBlockHover = _blockGutters.Any(g => g.WantsHoverPush);
         _contentPayload = ContentPayload;
+        _maxContentBytes = MaxContentBytes;
 
         var createOptions = new LexicalCreateOptions
         {
@@ -466,6 +490,7 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
                 Selection = _notifySelection,
                 BlockHover = _notifyBlockHover,
                 ContentPayload = _contentPayload.ToJsToken(),
+                MaxContentBytes = _maxContentBytes,
             },
             // One descriptor list for both tiers: the library's own features first (so
             // their nodes keep their place in createEditor's nodes[]), then the
@@ -496,6 +521,7 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxContentBytes);
         if (_module is null)
         {
             return;
@@ -510,25 +536,28 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
         }
 
         // Flip the push channels if callbacks were added/removed after create — or if
-        // the content channel's payload mode changed.
+        // the content channel's payload mode or size cap changed.
         var content = OnContentChanged.HasDelegate;
         var selection = OnSelectionChanged.HasDelegate;
         var blockHover = _blockGutters.Any(g => g.WantsHoverPush);
         if (content != _notifyContent
             || selection != _notifySelection
             || blockHover != _notifyBlockHover
-            || ContentPayload != _contentPayload)
+            || ContentPayload != _contentPayload
+            || MaxContentBytes != _maxContentBytes)
         {
             _notifyContent = content;
             _notifySelection = selection;
             _notifyBlockHover = blockHover;
             _contentPayload = ContentPayload;
+            _maxContentBytes = MaxContentBytes;
             var flags = new LexicalNotifyFlags
             {
                 Content = content,
                 Selection = selection,
                 BlockHover = blockHover,
                 ContentPayload = _contentPayload.ToJsToken(),
+                MaxContentBytes = _maxContentBytes,
             };
             var flagsElement = JsonSerializer.SerializeToElement(
                 flags, LexicalJsonSerializerContext.Default.LexicalNotifyFlags);
@@ -553,14 +582,10 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     };
 
     /// <summary>Reads the current plain-text content from the editor.</summary>
-    public async Task<string> GetTextAsync()
-    {
-        if (_module is null)
-        {
-            return string.Empty;
-        }
-        return await _module.InvokeAsync<string>("getText", Id);
-    }
+    /// <exception cref="LexicalContentTooLargeException">
+    /// The content is larger than <see cref="MaxContentBytes"/>.
+    /// </exception>
+    public Task<string> GetTextAsync() => ReadContentAsync(LexicalContentFormat.Text);
 
     /// <summary>Replaces the editor content with a single paragraph of <paramref name="text"/>.</summary>
     /// <param name="text">The paragraph text.</param>
@@ -595,14 +620,10 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     }
 
     /// <summary>Serializes the editor content to an HTML string.</summary>
-    public async Task<string> GetHtmlAsync()
-    {
-        if (_module is null)
-        {
-            return string.Empty;
-        }
-        return await _module.InvokeAsync<string>("getHtml", Id);
-    }
+    /// <exception cref="LexicalContentTooLargeException">
+    /// The content is larger than <see cref="MaxContentBytes"/>.
+    /// </exception>
+    public Task<string> GetHtmlAsync() => ReadContentAsync(LexicalContentFormat.Html);
 
     /// <summary>Replaces the editor content with nodes parsed from <paramref name="html"/>.</summary>
     /// <param name="html">The HTML to parse.</param>
@@ -621,14 +642,10 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     }
 
     /// <summary>Serializes the editor content to a Markdown string.</summary>
-    public async Task<string> GetMarkdownAsync()
-    {
-        if (_module is null)
-        {
-            return string.Empty;
-        }
-        return await _module.InvokeAsync<string>("getMarkdown", Id);
-    }
+    /// <exception cref="LexicalContentTooLargeException">
+    /// The content is larger than <see cref="MaxContentBytes"/>.
+    /// </exception>
+    public Task<string> GetMarkdownAsync() => ReadContentAsync(LexicalContentFormat.Markdown);
 
     /// <summary>Replaces the editor content with nodes parsed from <paramref name="markdown"/>.</summary>
     /// <param name="markdown">The Markdown to parse.</param>
@@ -650,14 +667,10 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     /// Serializes the full editor state to its canonical JSON string. This is the
     /// highest-fidelity format and the one to persist.
     /// </summary>
-    public async Task<string> GetEditorStateJsonAsync()
-    {
-        if (_module is null)
-        {
-            return string.Empty;
-        }
-        return await _module.InvokeAsync<string>("getEditorStateJson", Id);
-    }
+    /// <exception cref="LexicalContentTooLargeException">
+    /// The content is larger than <see cref="MaxContentBytes"/>.
+    /// </exception>
+    public Task<string> GetEditorStateJsonAsync() => ReadContentAsync(LexicalContentFormat.EditorStateJson);
 
     /// <summary>Restores the editor from a canonical editor-state JSON string.</summary>
     /// <param name="json">State produced by <see cref="GetEditorStateJsonAsync"/>.</param>
@@ -708,6 +721,9 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     /// <see cref="InitialContent"/>. The format-specific <c>Get*Async</c> methods
     /// return the bare string when that is all you want.
     /// </summary>
+    /// <exception cref="LexicalContentTooLargeException">
+    /// The content is larger than <see cref="MaxContentBytes"/>.
+    /// </exception>
     public async Task<LexicalContent> GetContentAsync(LexicalContentFormat format) =>
         new(format, format switch
         {
@@ -717,6 +733,42 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
             LexicalContentFormat.EditorStateJson => await GetEditorStateJsonAsync(),
             _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
         });
+
+    /// <summary>
+    /// Serializes the document in <paramref name="format"/> and reads it back as a stream,
+    /// so its size is not bound by the Blazor Server hub's message limit.
+    /// </summary>
+    private async Task<string> ReadContentAsync(LexicalContentFormat format)
+    {
+        if (_module is null)
+        {
+            return string.Empty;
+        }
+        // Zero or one streams: Blazor can't create a stream reference for an empty document.
+        var streams = await _module.InvokeAsync<IJSStreamReference[]>(
+            "readContent", Id, format.ToJsToken());
+        if (streams is not [var content])
+        {
+            return string.Empty;
+        }
+        await using (content)
+        {
+            if (content.Length > MaxContentBytes)
+            {
+                throw new LexicalContentTooLargeException(content.Length, MaxContentBytes);
+            }
+            return await ReadUtf8Async(content);
+        }
+    }
+
+    /// <summary>Reads a stream no longer than <see cref="MaxContentBytes"/> as UTF-8.</summary>
+    private async Task<string> ReadUtf8Async(IJSStreamReference content)
+    {
+        await using var stream = await content.OpenReadStreamAsync(MaxContentBytes);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
 
     /// <summary>
     /// Inserts a <paramref name="rows"/>×<paramref name="columns"/> table at the
@@ -975,24 +1027,88 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     }
 
     /// <summary>
-    /// JS interop entry point — invoked from the JS glue when the content changes;
-    /// not part of the public API. It must be <c>public</c> for <c>[JSInvokable]</c>
-    /// dispatch, so it is hidden from IntelliSense. Do not call it directly.
+    /// JS interop entry point — invoked from the JS glue when the content changes and
+    /// the document is small enough to travel as an ordinary argument; not part of the
+    /// public API. It must be <c>public</c> for <c>[JSInvokable]</c> dispatch, so it is
+    /// hidden from IntelliSense. Do not call it directly.
     /// </summary>
     [JSInvokable]
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public async Task OnContentChangedInternal(string payload)
+    public Task OnContentChangedInternal(long seq, string payload) =>
+        DeliverContentAsync(seq, _contentPayload.ToContentFormat(), payload);
+
+    /// <summary>
+    /// JS interop entry point — the streamed form of
+    /// <see cref="OnContentChangedInternal"/>, for a document too large to fit one interop
+    /// message; not part of the public API. It must be <c>public</c> for
+    /// <c>[JSInvokable]</c> dispatch, so it is hidden from IntelliSense. Do not call it
+    /// directly.
+    /// </summary>
+    [JSInvokable]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public async Task OnContentChangedStreamInternal(long seq, IJSStreamReference content)
     {
+        // ContentPayload can change during the read; the format is the one in force now.
+        var format = _contentPayload.ToContentFormat();
+        string? payload = null;
+        await using (content)
+        {
+            // JS applies the cap too, but it can have been lowered since.
+            if (seq > _deliveredContentSeq && content.Length <= MaxContentBytes)
+            {
+                try
+                {
+                    payload = await ReadUtf8Async(content);
+                }
+                catch (Exception error) when (error is not JSDisconnectedException)
+                {
+                    // A failed transfer still reports the change, as an undelivered document.
+                }
+            }
+        }
+
+        if (_disposed)
+        {
+            return;
+        }
+        await (payload is null
+            ? OnContentTooLargeInternal(seq)
+            : DeliverContentAsync(seq, format, payload));
+    }
+
+    /// <summary>
+    /// JS interop entry point — invoked from the JS glue when the content changes but the
+    /// document exceeds <see cref="MaxContentBytes"/>; not part of the public API. It must
+    /// be <c>public</c> for <c>[JSInvokable]</c> dispatch, so it is hidden from
+    /// IntelliSense. Do not call it directly.
+    /// </summary>
+    [JSInvokable]
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public Task OnContentTooLargeInternal(long seq) =>
+        DeliverContentAsync(seq, format: null, string.Empty);
+
+    /// <summary>
+    /// Raises the content channel's callbacks for push number <paramref name="seq"/>.
+    /// A <c>null</c> <paramref name="format"/> means a signal with no document.
+    /// </summary>
+    private async Task DeliverContentAsync(long seq, LexicalContentFormat? format, string payload)
+    {
+        // A streamed push can finish after a newer one was delivered; it is stale by then.
+        if (seq <= _deliveredContentSeq)
+        {
+            return;
+        }
+        _deliveredContentSeq = seq;
+
         // Placeholder visibility is handled entirely in JS/CSS (data-lexical-empty),
         // so this channel exists only to forward the document to a subscribed consumer
         // — and JS only invokes it when OnContentChanged is wired. The payload arrives
         // already serialized in the declared format (one crossing, nothing wasted); the
         // format itself never travels, since this side is what chose it.
-        var format = _contentPayload.ToContentFormat();
         var content = new LexicalContent(format ?? LexicalContentFormat.Text, payload);
 
-        // SignalOnly carries no document, so there is nothing to cache; leaving
-        // LastContent null keeps "null means nothing was pushed" honest.
+        // A signal carries no document, so there is nothing to cache; leaving
+        // LastContent alone keeps it "the last document pushed".
         if (format is not null)
         {
             LastContent = content;

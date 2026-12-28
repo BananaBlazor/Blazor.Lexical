@@ -59,12 +59,14 @@ version (CI does this explicitly).
 
 ### Touchpoints asserted
 
-- **Module functions:** `create`, `getText`, `setText`, `setEditable`, `dispose`,
+- **Module functions:** `create`, `readContent`, `setText`, `setEditable`, `dispose`,
   and Id-keyed instance isolation.
 - **Parameters:** `Placeholder`, `CssClass`, `Theme` (→ Lexical node classes),
   `ReadOnly` (create-time + dynamic toggle), `EnableHistory` (undo on/off).
 - **Callback:** `OnContentChanged` fires with text, on both typing and `SetText`,
   and is debounced.
+- **Large content:** reads and pushes over the hub's default message limit, and
+  `MaxContentBytes`.
 
 ## After an `npm` update
 

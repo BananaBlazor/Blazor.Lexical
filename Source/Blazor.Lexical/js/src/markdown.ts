@@ -6,7 +6,7 @@
 // (never statically), so esbuild code-splits @lexical/markdown (~24kb) — and the
 // @lexical/code-core (~16kb) it pulls in for fenced code blocks — out of the core
 // bundle. Markdown registers no nodes, so nothing here is needed at create() time;
-// the chunk is fetched on demand the first time getMarkdown/setMarkdown is called.
+// the chunk is fetched on demand the first time Markdown is read or set.
 // Editors that never convert to/from Markdown never download it.
 //
 // Mentions round-trip as ordinary `[text](url)` links when their config sets a

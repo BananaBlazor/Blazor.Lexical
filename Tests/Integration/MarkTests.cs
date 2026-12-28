@@ -215,21 +215,13 @@ public class MarkTests : HarnessTestBase
         await page.ClickAsync("#btn-mark-wrap-a");
         await Expect(page.Locator($"{NotifyEditor} mark")).ToHaveCountAsync(1);
 
-        var json = await page.EvaluateAsync<string>(
-            @"async () => {
-                const mod = await import('/_content/Blazor.Lexical/blazor-lexical.mjs');
-                return mod.getEditorStateJson('editor-marks-notify');
-            }");
+        var json = await ReadContentAsync(page, "editor-marks-notify");
 
         await page.ClickAsync("#btn-mark-active");
         await Expect(page.Locator($"{NotifyEditor} mark[data-lexical-mark-active]"))
             .ToHaveCountAsync(1);
 
-        var after = await page.EvaluateAsync<string>(
-            @"async () => {
-                const mod = await import('/_content/Blazor.Lexical/blazor-lexical.mjs');
-                return mod.getEditorStateJson('editor-marks-notify');
-            }");
+        var after = await ReadContentAsync(page, "editor-marks-notify");
         Assert.Equal(json, after);
     }
 
@@ -244,9 +236,10 @@ public class MarkTests : HarnessTestBase
         await Expect(page.Locator($"{NotifyEditor} mark")).ToHaveCountAsync(1);
 
         var restored = await page.EvaluateAsync<int>(
-            @"async () => {
+            "async () => {" + CaptureContentJs + @"
                 const mod = await import('/_content/Blazor.Lexical/blazor-lexical.mjs');
-                const json = mod.getEditorStateJson('editor-marks-notify');
+                const json = new TextDecoder().decode(
+                    await captureContent(mod, 'editor-marks-notify', 'stateJson'));
                 mod.setEditorStateJson('editor-marks-notify', json);
                 return document.querySelectorAll('#editor-marks-notify mark').length;
             }");

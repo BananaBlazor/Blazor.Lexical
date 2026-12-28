@@ -165,6 +165,12 @@ internal sealed class LexicalNotifyFlags
     /// </summary>
     public string ContentPayload { get; set; } = "text";
 
+    /// <summary>
+    /// Largest document, in UTF-8 bytes, the content push carries; see
+    /// <see cref="LexicalEditor.MaxContentBytes"/>.
+    /// </summary>
+    public long MaxContentBytes { get; set; }
+
     /// <summary>Push selection formatting state (<c>OnSelectionChangedInternal</c>).</summary>
     public bool Selection { get; set; }
 

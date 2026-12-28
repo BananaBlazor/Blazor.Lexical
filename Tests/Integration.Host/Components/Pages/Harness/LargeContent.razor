@@ -1,0 +1,123 @@
+@page "/harness/large-content"
+
+@* Documents bigger than the Blazor Server hub's 32 KB message limit, which this host
+   leaves at its default: reads and pushes have to stream to get through. *@
+
+<PageTitle>Harness — large content</PageTitle>
+
+<h1>Large content</h1>
+
+<section>
+    <h2>A document of about 200 KB</h2>
+    <LexicalEditor @ref="_large"
+                   Id="editor-large"
+                   ContentPayload="LexicalContentPayload.Html"
+                   OnContentChanged="OnLargeContent" />
+    <div>
+        <button id="btn-large-load" @onclick="LoadLargeAsync">Load silently</button>
+        @foreach (var format in Enum.GetValues<LexicalContentFormat>())
+        {
+            <button id="btn-large-read-@format" @onclick="() => ReadLargeAsync(format)">Read @format</button>
+        }
+    </div>
+    <p>Loaded: <span id="large-loaded">@_largeLoaded</span></p>
+    <p>Read: <span id="large-read">@_largeRead</span></p>
+    <p>Read length: <span id="large-read-length">@_largeReadLength</span></p>
+    <p>Read end: <span id="large-read-end">@_largeReadEnd</span></p>
+    <p>Push count: <span id="large-push-count">@_largePushCount</span></p>
+    <p>Push length: <span id="large-push-length">@_largePush.Length</span></p>
+    <p>Push start: <span id="large-push-start">@_largePush[..Math.Min(_largePush.Length, 200)]</span></p>
+    <p>Push end: <span id="large-push-end">@Tail(_largePush)</span></p>
+    <p>LastContent matches: <span id="large-last-matches">@_largeLastMatches</span></p>
+</section>
+
+<section>
+    <h2>A 1 KB cap</h2>
+    <LexicalEditor @ref="_capped"
+                   Id="editor-capped"
+                   MaxContentBytes="_cap"
+                   OnContentChanged="OnCappedContent" />
+    <div>
+        <button id="btn-capped-small" @onclick="@(() => _capped!.SetTextAsync("fits"))">Set small</button>
+        <button id="btn-capped-big" @onclick="@(() => _capped!.SetTextAsync(new string('x', 3000)))">Set big</button>
+        <button id="btn-capped-raise" @onclick="@(() => _cap = 4096)">Raise the cap</button>
+        @foreach (var format in Enum.GetValues<LexicalContentFormat>())
+        {
+            <button id="btn-capped-read-@format" @onclick="() => ReadCappedAsync(format)">Read @format</button>
+        }
+    </div>
+    <p>Read: <span id="capped-read">@_cappedRead</span></p>
+    <p>Push count: <span id="capped-push-count">@_cappedPushCount</span></p>
+    <p>Push length: <span id="capped-push-length">@_cappedPushLength</span></p>
+    <p>LastContent length: <span id="capped-last-length">@_cappedLastLength</span></p>
+</section>
+
+@code {
+    private const string Marker = "END-OF-DOCUMENT";
+
+    private LexicalEditor? _large;
+    private bool _largeLoaded;
+    private string _largeRead = "";
+    private int _largeReadLength;
+    private string _largeReadEnd = "";
+    private int _largePushCount;
+    private string _largePush = "";
+    private bool _largeLastMatches;
+
+    private LexicalEditor? _capped;
+    private long _cap = 1024;
+    private string _cappedRead = "";
+    private int _cappedPushCount;
+    private int _cappedPushLength = -1;
+    private int _cappedLastLength = -1;
+
+    private static string Tail(string text) => text[Math.Max(0, text.Length - 400)..];
+
+    private async Task LoadLargeAsync()
+    {
+        // Non-ASCII and quotes, so multi-byte characters straddle stream chunks and the
+        // JSON escaping differs from the document.
+        var paragraphs = Enumerable.Range(0, 1000)
+            .Select(i => $"<p>Paragraph {i}: “näïve” \"quoted\" 漢字 😀 {new string('x', 150)}</p>");
+        await _large!.SetHtmlAsync($"{string.Concat(paragraphs)}<p>漢字 😀 {Marker}</p>", silent: true);
+        _largeLoaded = true;
+    }
+
+    private async Task ReadLargeAsync(LexicalContentFormat format)
+    {
+        var text = await ReadAsync(_large!, format);
+        _largeReadLength = text.Length;
+        _largeReadEnd = Tail(text);
+        _largeRead = format.ToString();
+    }
+
+    private void OnLargeContent(LexicalContent content)
+    {
+        _largePushCount++;
+        _largePush = content.Text;
+        _largeLastMatches = _large!.LastContent == content;
+    }
+
+    private async Task ReadCappedAsync(LexicalContentFormat format)
+    {
+        try
+        {
+            var text = await ReadAsync(_capped!, format);
+            _cappedRead = $"{format}: {text.Length}";
+        }
+        catch (LexicalContentTooLargeException error)
+        {
+            _cappedRead = $"{format}: too large, cap {error.MaxContentBytes}";
+        }
+    }
+
+    private void OnCappedContent(LexicalContent content)
+    {
+        _cappedPushCount++;
+        _cappedPushLength = content.Text.Length;
+        _cappedLastLength = _capped!.LastContent?.Text.Length ?? -1;
+    }
+
+    private static async Task<string> ReadAsync(LexicalEditor editor, LexicalContentFormat format) =>
+        (await editor.GetContentAsync(format)).Text;
+}

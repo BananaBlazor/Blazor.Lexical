@@ -80,6 +80,9 @@ The minimal editor needs no `@ref`: `InitialContent` loads the document,
 @code {
     private async Task OnChanged(LexicalContent content)
     {
+        // Empty means the document was over MaxContentBytes and wasn't delivered.
+        if (content.Text.Length == 0) { return; }
+
         // content.Format is EditorStateJson; content.Text is ready to persist.
         await _store.SaveAsync(content.Text);
     }

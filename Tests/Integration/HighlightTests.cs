@@ -190,9 +190,5 @@ public class HighlightTests : HarnessTestBase
 
     /// <summary>The serialized editor state, read straight off the JS module.</summary>
     private static Task<string> StateJsonAsync(IPage page) =>
-        page.EvaluateAsync<string>(
-            @"async () => {
-                const mod = await import('/_content/Blazor.Lexical/blazor-lexical.mjs');
-                return mod.getEditorStateJson('editor-highlights');
-            }");
+        ReadContentAsync(page, "editor-highlights");
 }

@@ -89,6 +89,9 @@ instead of receiving plain text and then having to ask again:
 @code {
     private async Task OnChanged(LexicalContent content)
     {
+        // Empty means the document was over MaxContentBytes and wasn't delivered.
+        if (content.Text.Length == 0) { return; }
+
         // content.Format is EditorStateJson; content.Text is ready to persist.
         await _store.SaveAsync(content.Text);
     }
@@ -127,6 +130,20 @@ When the format is a value rather than something known at the call site, use the
 generic pair instead: `GetContentAsync(LexicalContentFormat)` returns a
 `LexicalContent`, and `SetContentAsync(LexicalContent)` takes one (and the same `silent` option) — the same type
 `InitialContent` accepts, so a document round-trips without a `switch`.
+
+## Large documents
+
+Reads and pushes stream anything too large for one interop message, so a big document
+needs no change to Blazor Server's `MaximumReceiveMessageSize`. `MaxContentBytes`
+(default 8 MiB, in UTF-8 bytes) is the most either will carry:
+
+- a `Get*Async` read of a larger document throws `LexicalContentTooLargeException`, which
+  has the two sizes and none of the content;
+- an `OnContentChanged` push of one arrives as an empty `LexicalContent`, and
+  `LastContent` keeps the last document that was delivered. **Don't save that empty
+  value over your document.** State-JSON and HTML are never empty otherwise; with `Text`
+  or `Markdown`, where an emptied editor also pushes an empty string, compare the
+  argument with `LastContent`: one that differs from it was not delivered.
 
 See the [API Reference](xref:Blazor.Lexical) for the full list of parameters and
 methods on `LexicalEditor` and the related option types.

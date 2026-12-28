@@ -36,7 +36,6 @@ refreshes `package-lock.json`, and rebuilds the bundle. Commit the changed
 
 ## Layout
 
-- `src/index.ts` — the glue module: `create`, `getText`/`setText`,
-  `getHtml`/`setHtml`, `getMarkdown`/`setMarkdown`,
-  `getEditorStateJson`/`setEditorStateJson`, `setEditable`, `dispose`.
+- `src/index.ts` — the glue module: `create`, `readContent`, `setText`, `setHtml`,
+  `setMarkdown`, `setEditorStateJson`, `setEditable`, `dispose`.
 - `package.json` — pins the Lexical packages (currently 0.48.0).

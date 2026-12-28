@@ -72,11 +72,7 @@ public class TocTests : HarnessTestBase
 
         await TypeOutlineAsync(page, QuietEditor);
 
-        var json = await page.EvaluateAsync<string>(
-            @"async () => {
-                const mod = await import('/_content/Blazor.Lexical/blazor-lexical.mjs');
-                return mod.getEditorStateJson('editor-toc-quiet');
-            }");
+        var json = await ReadContentAsync(page, "editor-toc-quiet");
 
         Assert.Contains("Intro", json);
         Assert.DoesNotContain("q-intro", json);

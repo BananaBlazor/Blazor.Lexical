@@ -28,14 +28,11 @@ public class ModuleContractTests : HarnessTestBase
     private static readonly string[] ExpectedExports =
     [
         "create",
-        "getText",
+        "readContent",
         "setText",
         "insertText",
-        "getHtml",
         "setHtml",
-        "getMarkdown",
         "setMarkdown",
-        "getEditorStateJson",
         "setEditorStateJson",
         "setEditable",
         "insertTable",
@@ -118,8 +115,8 @@ public class ModuleContractTests : HarnessTestBase
         // Fetch the entry bundle and everything it *statically* imports (the shared
         // core chunk) — the modules every editor eagerly downloads — but not the
         // dynamic import() targets. @lexical/markdown (and the @lexical/code-core it
-        // pulls in for fenced code blocks) is loaded only on the first getMarkdown/
-        // setMarkdown call, so the "code-highlight" token (a @lexical/code-core class
+        // pulls in for fenced code blocks) is loaded only on the first Markdown
+        // read or setMarkdown call, so the "code-highlight" token (a @lexical/code-core class
         // name) must appear only in the lazily-loaded markdown chunk.
         var eagerSources = await page.EvaluateAsync<string[]>(
             @"async (base) => {

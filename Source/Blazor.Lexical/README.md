@@ -104,6 +104,7 @@ the JS boundary continuously. Instead the two halves are separate and each is op
 | `InitialContent` | `LexicalContent?` | Document to load as the editor is created. |
 | `OnContentChanged` | `EventCallback<LexicalContent>` | Fires (debounced) with the document, in the format `ContentPayload` names. |
 | `ContentPayload` | `LexicalContentPayload` | `Text` (default), `Html`, `Markdown`, `EditorStateJson`, or `SignalOnly`. |
+| `MaxContentBytes` | `long` | Largest document a read or push carries, in UTF-8 bytes (default 8 MiB). See [Large documents](#large-documents). |
 
 ### Accessibility
 
@@ -138,6 +139,9 @@ wants HTML doesn't get plain text and then have to ask again:
 @code {
     private async Task OnChanged(LexicalContent content)
     {
+        // Empty means the document was over MaxContentBytes and wasn't delivered.
+        if (content.Text.Length == 0) { return; }
+
         // content.Format is EditorStateJson; content.Text is ready to persist.
         await _store.SaveAsync(content.Text);
     }
@@ -171,6 +175,20 @@ Persist `GetEditorStateJsonAsync()` — it is the highest-fidelity format.
 Every `Set*Async` takes an optional `silent: true` for content the app supplied rather
 than content the user typed (a remote revision, a server refresh): the apply adds no undo
 step and raises no `OnContentChanged`.
+
+### Large documents
+
+Reads and pushes stream anything too large for one interop message, so a big document
+needs no change to Blazor Server's `MaximumReceiveMessageSize`. `MaxContentBytes`
+(default 8 MiB, in UTF-8 bytes) is the most either will carry:
+
+- a `Get*Async` read of a larger document throws `LexicalContentTooLargeException`, which
+  has the two sizes and none of the content;
+- an `OnContentChanged` push of one arrives as an empty `LexicalContent`, and
+  `LastContent` keeps the last document that was delivered. **Don't save that empty
+  value over your document.** State-JSON and HTML are never empty otherwise; with `Text`
+  or `Markdown`, where an emptied editor also pushes an empty string, compare the
+  argument with `LastContent`: one that differs from it was not delivered.
 
 ## License
 
