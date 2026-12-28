@@ -12,6 +12,9 @@ public class LargeContentTests : HarnessTestBase
 {
     private const string Marker = "END-OF-DOCUMENT";
 
+    // Multi-byte UTF-8 the harness puts in every paragraph; it must survive the stream.
+    private const string NonAscii = "漢字 😀";
+
     // Longer than this in any format: about 200 KB of paragraphs.
     private static readonly Regex LargeLength = new(@"^\d{6,}$");
 
@@ -37,6 +40,7 @@ public class LargeContentTests : HarnessTestBase
         await Expect(page.Locator("#large-read")).ToHaveTextAsync(format);
         await Expect(page.Locator("#large-read-length")).ToHaveTextAsync(LargeLength);
         await Expect(page.Locator("#large-read-end")).ToContainTextAsync(Marker);
+        await Expect(page.Locator("#large-read-end")).ToContainTextAsync(NonAscii);
     }
 
     [Fact]
@@ -60,6 +64,7 @@ public class LargeContentTests : HarnessTestBase
         await Expect(page.Locator("#large-push-start")).ToContainTextAsync("ZParagraph 0");
         await Expect(page.Locator("#large-push-length")).ToHaveTextAsync(LargeLength);
         await Expect(page.Locator("#large-push-end")).ToContainTextAsync(Marker);
+        await Expect(page.Locator("#large-push-end")).ToContainTextAsync(NonAscii);
         await Expect(page.Locator("#large-last-matches")).ToHaveTextAsync("True");
 
         await TypeAtStartAsync(page, "Y");

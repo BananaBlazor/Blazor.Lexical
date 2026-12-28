@@ -108,7 +108,7 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     /// The largest document, in UTF-8 bytes, that a <c>Get*Async</c> read or an
     /// <see cref="OnContentChanged"/> push will carry (default 8 MiB). Over it, a read
     /// throws <see cref="LexicalContentTooLargeException"/> and a push arrives as an
-    /// empty signal.
+    /// empty signal. Must be positive.
     /// <para>
     /// Large documents travel as streams, so this is independent of the Blazor Server
     /// hub's <c>MaximumReceiveMessageSize</c>, which does not need raising. It bounds
@@ -118,8 +118,9 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     [Parameter] public long MaxContentBytes { get; set; } = 8 * 1024 * 1024;
 
     /// <summary>
-    /// The document carried by the most recent <see cref="OnContentChanged"/> push, or
-    /// <c>null</c> before the first one. A cheap read for hosts that already subscribe
+    /// The document carried by the most recent <see cref="OnContentChanged"/> push that
+    /// delivered one, or <c>null</c> if none has; a push over
+    /// <see cref="MaxContentBytes"/> leaves it unchanged. A cheap read for hosts that already subscribe
     /// to the content channel — no interop call, unlike <see cref="GetTextAsync"/> and
     /// friends. Stays <c>null</c> when the channel is off, and under
     /// <see cref="LexicalContentPayload.SignalOnly"/> (nothing is pushed to keep).
@@ -520,6 +521,7 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxContentBytes);
         if (_module is null)
         {
             return;
@@ -1052,7 +1054,14 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
             // JS applies the cap too, but it can have been lowered since.
             if (seq > _deliveredContentSeq && content.Length <= MaxContentBytes)
             {
-                payload = await ReadUtf8Async(content);
+                try
+                {
+                    payload = await ReadUtf8Async(content);
+                }
+                catch (Exception error) when (error is not JSDisconnectedException)
+                {
+                    // A failed transfer still reports the change, as an undelivered document.
+                }
             }
         }
 

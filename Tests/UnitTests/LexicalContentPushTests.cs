@@ -73,6 +73,19 @@ public class LexicalContentPushTests
     }
 
     [Fact]
+    public async Task StreamedPush_WhoseReadFails_BecomesTheEmptySignal()
+    {
+        await _editor.OnContentChangedInternal(1, "kept");
+        var failing = new FakeStreamReference("lost", Task.FromException(new TimeoutException()));
+
+        await _editor.OnContentChangedStreamInternal(2, failing);
+
+        Assert.Equal(string.Empty, _received[^1].Text);
+        Assert.Equal("kept", _editor.LastContent?.Text);
+        Assert.True(failing.Disposed);
+    }
+
+    [Fact]
     public async Task StreamedPush_FinishingAfterDisposal_RaisesNothing()
     {
         var gate = new TaskCompletionSource();

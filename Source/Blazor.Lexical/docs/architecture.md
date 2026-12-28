@@ -91,8 +91,10 @@ the limit, so:
   larger than the document. Anything bigger goes through `OnContentChangedStreamInternal`.
 - **`MaxContentBytes`** replaces the hub limit as the bound on what one browser can make the
   server allocate. It compares the document's own UTF-8 size, so a read and a push agree on
-  whether it fits. JS checks it to avoid a pointless transfer; .NET checks it again because
-  the browser isn't trusted. Over it, a read throws (the caller asked, and can handle it),
+  whether it fits. JS checks it before a push to avoid a pointless transfer; .NET checks
+  every read and push itself, from the stream's length before opening it, because the
+  browser isn't trusted. A push whose transfer fails is reported the same way as one over
+  the cap. Over it, a read throws (the caller asked, and can handle it),
   while a push becomes an empty signal (`OnContentTooLargeInternal`): dirty tracking still
   works, and `LastContent` differing from the argument says the document wasn't delivered.
 

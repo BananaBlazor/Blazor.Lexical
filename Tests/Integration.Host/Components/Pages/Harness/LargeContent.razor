@@ -79,7 +79,7 @@
         // JSON escaping differs from the document.
         var paragraphs = Enumerable.Range(0, 1000)
             .Select(i => $"<p>Paragraph {i}: “näïve” \"quoted\" 漢字 😀 {new string('x', 150)}</p>");
-        await _large!.SetHtmlAsync($"{string.Concat(paragraphs)}<p>{Marker}</p>", silent: true);
+        await _large!.SetHtmlAsync($"{string.Concat(paragraphs)}<p>漢字 😀 {Marker}</p>", silent: true);
         _largeLoaded = true;
     }
 
