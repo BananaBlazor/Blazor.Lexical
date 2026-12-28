@@ -143,7 +143,7 @@ needs no change to Blazor Server's `MaximumReceiveMessageSize`. `MaxContentBytes
   `LastContent` keeps the last document that was delivered. **Don't save that empty
   value over your document.** State-JSON and HTML are never empty otherwise; with `Text`
   or `Markdown`, where an emptied editor also pushes an empty string, compare the
-  argument with `LastContent` — they differ only when the document wasn't delivered.
+  argument with `LastContent`: one that differs from it was not delivered.
 
 See the [API Reference](xref:Blazor.Lexical) for the full list of parameters and
 methods on `LexicalEditor` and the related option types.
