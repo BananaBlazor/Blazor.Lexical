@@ -246,12 +246,7 @@ public class MentionTests : HarnessTestBase
         // Capture state JSON, clear the editor, then restore — the mention node (with its
         // app-owned value) must come back, proving the custom node serializes and is
         // registered in the editor's node list.
-        var json = await page.EvaluateAsync<string>(
-            @"async ([url, id]) => {
-                const mod = await import(url);
-                return mod.getEditorStateJson(id);
-            }",
-            new[] { moduleUrl, "editor-mention-people" });
+        var json = await ReadContentAsync(page, "editor-mention-people");
 
         Assert.Contains("\"type\":\"mention\"", json);
         Assert.Contains("\"value\":\"1\"", json);
@@ -475,13 +470,10 @@ public class MentionTests : HarnessTestBase
         var editor = page.Locator(PeopleEditor);
         var moduleUrl = Fx.BaseUrl + "_content/Blazor.Lexical/blazor-lexical.mjs";
 
-        var markdown = await page.EvaluateAsync<string>(
-            @"async ([url, id, md]) => {
-                const mod = await import(url);
-                await mod.setMarkdown(id, md);
-                return mod.getMarkdown(id);
-            }",
+        await page.EvaluateAsync(
+            "async ([url, id, md]) => (await import(url)).setMarkdown(id, md)",
             new[] { moduleUrl, "editor-mention-people", RequestLink });
+        var markdown = await ReadContentAsync(page, "editor-mention-people", "markdown");
 
         await Expect(editor.Locator("span[data-lexical-mention]")).ToHaveCountAsync(0);
         await Expect(editor.Locator($"a[href='#req:{RequestId}']")).ToHaveTextAsync("#12 · Budget");
@@ -930,20 +922,15 @@ public class MentionTests : HarnessTestBase
         var moduleUrl = Fx.BaseUrl + "_content/Blazor.Lexical/blazor-lexical.mjs";
         await InsertLukeAsync(page, "hi ");
 
-        var json = await page.EvaluateAsync<string>(
-            "async ([url, id]) => (await import(url)).getEditorStateJson(id)",
-            new[] { moduleUrl, "editor-mention-spaces" });
+        var json = await ReadContentAsync(page, "editor-mention-spaces");
         var legacy = Regex.Replace(
             json, "(\"mode\":)\"token\"(,[^{}]*\"type\":\"mention\")", "$1\"segmented\"$2");
         Assert.Contains("\"segmented\"", legacy);
 
-        var reimported = await page.EvaluateAsync<string>(
-            @"async ([url, id, state]) => {
-                const mod = await import(url);
-                mod.setEditorStateJson(id, state);
-                return mod.getEditorStateJson(id);
-            }",
+        await page.EvaluateAsync(
+            "async ([url, id, state]) => (await import(url)).setEditorStateJson(id, state)",
             new[] { moduleUrl, "editor-mention-spaces", legacy });
+        var reimported = await ReadContentAsync(page, "editor-mention-spaces");
         Assert.DoesNotContain("\"segmented\"", reimported);
 
         // Backspace from the end still removes the mention whole. Focusing a selection-less

@@ -3,7 +3,8 @@ using Tests.Integration.Host.Components;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+// Add services to the container. Keep the hub's MaximumReceiveMessageSize at its 32 KB
+// default: LargeContentTests proves that large documents get through without raising it.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 

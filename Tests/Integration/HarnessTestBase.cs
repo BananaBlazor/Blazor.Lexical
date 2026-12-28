@@ -34,6 +34,37 @@ public abstract class HarnessTestBase : IClassFixture<HarnessFixture>
     }
 
     /// <summary>
+    /// Serializes an editor straight off the JS module, with no .NET involved, through the
+    /// <c>readContent</c> export the <c>Get*Async</c> methods call. <paramref name="format"/>
+    /// is a wire token: text, html, markdown or stateJson.
+    /// </summary>
+    protected static Task<string> ReadContentAsync(IPage page, string editorId, string format = "stateJson")
+        => page.EvaluateAsync<string>(
+            "async ([id, format]) => {" + CaptureContentJs + @"
+                const mod = await import('/_content/Blazor.Lexical/blazor-lexical.mjs');
+                return new TextDecoder().decode(await captureContent(mod, id, format));
+            }",
+            new[] { editorId, format });
+
+    /// <summary>
+    /// Page-side <c>captureContent(mod, id, format)</c>: the bytes <c>readContent</c>
+    /// would stream to .NET, captured by briefly standing in for
+    /// <c>DotNet.createJSStreamReference</c>. Test-only; the module has no other read.
+    /// </summary>
+    protected const string CaptureContentJs = @"
+        const captureContent = async (mod, id, format) => {
+            const create = DotNet.createJSStreamReference;
+            let bytes = new Uint8Array();
+            DotNet.createJSStreamReference = (data) => { bytes = data; return {}; };
+            try {
+                await mod.readContent(id, format);
+            } finally {
+                DotNet.createJSStreamReference = create;
+            }
+            return bytes;
+        };";
+
+    /// <summary>
     /// Collects console errors raised while the page <i>loads</i> — including anything the
     /// editor logs during <c>create()</c>, which <see cref="CaptureErrors"/> misses because
     /// the harness has already booted by the time a test can attach.

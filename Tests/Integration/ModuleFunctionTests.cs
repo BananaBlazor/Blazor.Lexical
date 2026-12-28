@@ -4,7 +4,7 @@ using static Microsoft.Playwright.Assertions;
 namespace Tests.Integration;
 
 /// <summary>
-/// Exercises the JS module functions Blazor calls: create, getText, setText,
+/// Exercises the JS module functions Blazor calls: create, readContent, setText,
 /// setEditable, dispose.
 /// </summary>
 public class ModuleFunctionTests : HarnessTestBase
@@ -25,7 +25,7 @@ public class ModuleFunctionTests : HarnessTestBase
         await Expect(page.Locator("#editor-main")).ToHaveAttributeAsync("contenteditable", "true");
     }
 
-    [Fact] // getText
+    [Fact] // readContent: text
     public async Task GetText_ReturnsCurrentContent()
     {
         var page = await OpenAsync();
@@ -95,7 +95,7 @@ public class ModuleFunctionTests : HarnessTestBase
         await Expect(page.Locator("#get-result")).ToHaveTextAsync("Set via C#");
     }
 
-    [Fact] // getHtml
+    [Fact] // readContent: html
     public async Task GetHtml_SerializesContentToHtml()
     {
         var page = await OpenAsync();
@@ -151,7 +151,7 @@ public class ModuleFunctionTests : HarnessTestBase
         await Expect(editor).ToBeFocusedAsync();
     }
 
-    [Fact] // getMarkdown
+    [Fact] // readContent: markdown
     public async Task GetMarkdown_SerializesContentToMarkdown()
     {
         var page = await OpenAsync();
@@ -175,7 +175,7 @@ public class ModuleFunctionTests : HarnessTestBase
         await Expect(editor.Locator("strong")).ToHaveTextAsync("bold");
     }
 
-    [Fact] // getEditorStateJson
+    [Fact] // readContent: stateJson
     public async Task GetEditorStateJson_SerializesCanonicalState()
     {
         var page = await OpenAsync();
@@ -188,7 +188,7 @@ public class ModuleFunctionTests : HarnessTestBase
         await Expect(result).ToContainTextAsync("json state");
     }
 
-    [Fact] // setEditorStateJson (round-trips with getEditorStateJson)
+    [Fact] // setEditorStateJson (round-trips with readContent)
     public async Task SetEditorStateJson_RestoresCapturedState()
     {
         var page = await OpenAsync();

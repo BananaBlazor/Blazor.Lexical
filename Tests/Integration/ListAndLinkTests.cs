@@ -78,7 +78,7 @@ public class ListAndLinkTests : HarnessTestBase
         await Expect(editor.Locator("p")).ToContainTextAsync("toggle me");
     }
 
-    [Fact] // setMarkdown + getMarkdown of a list -> exercises @lexical/list nodes
+    [Fact] // setMarkdown + readContent of a list -> exercises @lexical/list nodes
     public async Task ListMarkdown_RoundTrips()
     {
         var page = await OpenAsync();
@@ -134,7 +134,7 @@ public class ListAndLinkTests : HarnessTestBase
         await Expect(editor).ToContainTextAsync("clicky");
     }
 
-    [Fact] // setMarkdown + getMarkdown of a link -> exercises @lexical/link node
+    [Fact] // setMarkdown + readContent of a link -> exercises @lexical/link node
     public async Task LinkMarkdown_RoundTrips()
     {
         var page = await OpenAsync();
