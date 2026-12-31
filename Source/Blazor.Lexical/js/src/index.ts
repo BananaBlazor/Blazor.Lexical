@@ -1310,7 +1310,7 @@ export async function create(
 
   cleanups.push(
     mergeRegister(
-      editor.registerUpdateListener(({ editorState, tags }) => {
+      editor.registerUpdateListener(({ editorState, tags, dirtyElements, dirtyLeaves }) => {
         // Placeholder empty-state (DOM only, independent of the content channel).
         contentEl.toggleAttribute(
           'data-lexical-empty',
@@ -1322,7 +1322,15 @@ export async function create(
         // document with stale names would mark it dirty before the user typed
         // anything. The tag is the contract everywhere except the state-JSON apply,
         // which can only carry one tag and so raises the flag instead.
-        if (notify.content && silentApplyDepth === 0 && !tags.has(SILENT_UPDATE_TAG)) {
+        // Nor may a selection-only update (a click, an arrow key): Lexical calls update
+        // listeners for those too, but dirties no node, and hosts read the channel as a
+        // dirty signal. setEditorState dirties the root, so Set*Async still pushes.
+        if (
+          notify.content &&
+          silentApplyDepth === 0 &&
+          !tags.has(SILENT_UPDATE_TAG) &&
+          (dirtyElements.size > 0 || dirtyLeaves.size > 0)
+        ) {
           if (contentDebounce !== undefined) {
             clearTimeout(contentDebounce);
           }

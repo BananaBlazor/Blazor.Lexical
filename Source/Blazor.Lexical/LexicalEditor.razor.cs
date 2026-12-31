@@ -88,6 +88,10 @@ public partial class LexicalEditor : ComponentBase, IAsyncDisposable
     /// check that it equals <see cref="LastContent"/> before overwriting anything.
     /// </para>
     /// <para>
+    /// Only updates that change the document raise it: moving the selection (a click,
+    /// an arrow key) does not, so the callback can serve as a dirty signal.
+    /// </para>
+    /// <para>
     /// Subscribing is what enables the channel at all: with no delegate, JS never calls
     /// into .NET on typing.
     /// </para>

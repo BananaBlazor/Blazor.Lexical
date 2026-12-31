@@ -64,7 +64,10 @@ Binding is instead **decomposed into halves, each pay-for-play**:
   `SignalOnly` for a bare dirty signal. Serializing JS-side inside the debounce keeps
   this to **one crossing** — ask for HTML and you get HTML, rather than a plain-text push
   you discard plus a follow-up fetch. `LastContent` caches the most recent push for free
-  reads.
+  reads. Only updates that dirty a node push (`dirtyElements`/`dirtyLeaves` non-empty,
+  the same test as Lexical's `OnChangePlugin` `ignoreSelectionChange`): hosts use the
+  channel as a dirty signal, and a cursor move must not arm autosave or a leave-page
+  prompt, which under `SignalOnly` they could not tell from an edit.
 - **Both (on demand):** the `Get*Async` / `Set*Async` pairs, in whichever format the
   caller wants, for when you genuinely need the whole document.
 
