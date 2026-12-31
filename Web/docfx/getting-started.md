@@ -102,7 +102,8 @@ The serialization happens in JS inside the debounce, so this remains **one** int
 crossing per change no matter which format you pick. And if you only need a *dirty*
 signal (autosave, enabling a Save button), set
 `ContentPayload="LexicalContentPayload.SignalOnly"`: the callback still fires on every
-debounced change, but carries no document at all.
+debounced change, but carries no document at all. Only edits count as changes: placing
+the cursor or moving it with the arrow keys never raises the callback.
 
 `LastContent` holds the most recent push, if you'd rather read it than store it
 yourself.

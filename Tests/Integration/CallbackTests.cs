@@ -51,6 +51,89 @@ public class CallbackTests : HarnessTestBase
     }
 
     /// <summary>
+    /// Hosts read the channel as a dirty signal, so an update that only moves the
+    /// selection must not raise it. The selection channel still sees those updates,
+    /// which proves they happened.
+    /// </summary>
+    [Fact]
+    public async Task MovingTheSelection_DoesNotRaiseOnContentChanged()
+    {
+        var page = await OpenAsync();
+
+        await TypeAsync(page, "#editor-notify", "hello world");
+        await Expect(page.Locator("#notify-change")).ToHaveTextAsync("hello world");
+        // Let the typing's own push settle before taking the baseline.
+        await page.WaitForTimeoutAsync(400);
+        var changes = await page.Locator("#notify-change-count").TextContentAsync();
+        var selections = await page.Locator("#notify-sel-count").TextContentAsync();
+
+        // A click inside the text, then arrow keys: collapsed moves only.
+        await page.Locator("#editor-notify p").ClickAsync(new() { Position = new() { X = 5, Y = 5 } });
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync("End");
+        // A ranged selection is still selection-only, and changes the selection state.
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await Expect(page.Locator("#notify-sel-text")).ToHaveTextAsync("ld");
+        await Expect(page.Locator("#notify-sel-count")).Not.ToHaveTextAsync(selections!);
+
+        // Well past the content debounce: the count must not have moved.
+        await page.WaitForTimeoutAsync(500);
+        await Expect(page.Locator("#notify-change-count")).ToHaveTextAsync(changes!);
+    }
+
+    /// <summary>The same guarantee under SignalOnly, where the host can't compare bodies.</summary>
+    [Fact]
+    public async Task MovingTheSelection_DoesNotRaiseTheSignal()
+    {
+        var page = await OpenAsync();
+
+        await TypeAsync(page, "#editor-signal", "hello world");
+        await Expect(page.Locator("#signal-count")).Not.ToHaveTextAsync("0");
+        await page.WaitForTimeoutAsync(400);
+        var before = await page.Locator("#signal-count").TextContentAsync();
+
+        await page.Locator("#editor-signal p").ClickAsync(new() { Position = new() { X = 5, Y = 5 } });
+        await page.Keyboard.PressAsync("ArrowRight");
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.Keyboard.PressAsync("End");
+
+        await page.WaitForTimeoutAsync(500);
+        await Expect(page.Locator("#signal-count")).ToHaveTextAsync(before!);
+    }
+
+    /// <summary>
+    /// The selection filter must not swallow edits that aren't typing: a delete and a
+    /// format each still push, once per debounce.
+    /// </summary>
+    [Fact]
+    public async Task DeletingAndFormatting_StillRaiseOnContentChanged_OncePerDebounce()
+    {
+        var page = await OpenAsync();
+        var count = page.Locator("#notify-change-count");
+
+        await TypeAsync(page, "#editor-notify", "hello world");
+        await Expect(page.Locator("#notify-change")).ToHaveTextAsync("hello world");
+        await page.WaitForTimeoutAsync(400);
+        var baseline = int.Parse((await count.TextContentAsync())!);
+
+        await page.Keyboard.PressAsync("Backspace");
+        await Expect(page.Locator("#notify-change")).ToHaveTextAsync("hello worl");
+        await page.WaitForTimeoutAsync(400);
+        await Expect(count).ToHaveTextAsync((baseline + 1).ToString());
+
+        // Selecting is free; bolding the selection is one more push.
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await page.Keyboard.PressAsync("Shift+ArrowLeft");
+        await page.ClickAsync(".harness-notify [aria-label='Bold']");
+        await Expect(page.Locator("#editor-notify strong")).ToHaveTextAsync("rl");
+        await page.WaitForTimeoutAsync(400);
+        await Expect(count).ToHaveTextAsync((baseline + 2).ToString());
+    }
+
+    /// <summary>
     /// SignalOnly keeps the channel but drops the payload: the subscriber learns that
     /// the document changed without the document crossing the bridge on every tick.
     /// </summary>
